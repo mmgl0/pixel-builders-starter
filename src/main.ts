@@ -4,8 +4,8 @@ import { Clock } from "@typeonce/ritmo"
 import * as FixedLoop from "@typeonce/ritmo/FixedLoop"
 import { BrowserTickSource, Keyboard } from "@typeonce/ritmo-browser"
 import { Actions, ControlsInput, idleDevices, keys, makeControls, makeTouch } from "./controls.ts"
-import { Game, saves, PLAYER, step, WORLD } from "./sim/schema.ts"
-import { ReadPlayers, setup, update } from "./sim/systems.ts"
+import { Game, GameFlow, saves, PLAYER, TILE, step, WORLD } from "./sim/schema.ts"
+import { ReadPlayers, ReadRound, ReadTiles, setup, update } from "./sim/systems.ts"
 
 const canvas = document.querySelector<HTMLCanvasElement>("#game")
 const ctx = canvas?.getContext("2d")
@@ -17,7 +17,8 @@ const touch = makeTouch(canvas, window)
 const made = Game.Runtime.make({
   saves,
   services: Game.Runtime.services(Game.Runtime.service(ControlsInput, makeControls({ keyboard, touch }))),
-  resources: { Time: Clock.start(step), Input: Actions.idle(idleDevices) }
+  resources: { Time: Clock.start(step), Input: Actions.idle(idleDevices), Score: { count: 0 } },
+  machines: Game.Runtime.machines(Game.Runtime.machine(GameFlow, { _tag: "Title" }))
 })
 if (!made.ok) throw new Error("The game could not start")
 const runtime = made.value
@@ -46,10 +47,37 @@ const draw = () => {
   ctx.fillStyle = "#2a2540"
   ctx.fillRect(left, top, WORLD.width * scale, WORLD.height * scale)
 
+  const tileHalf = TILE.size / 2
+  for (const { x, y, kind } of runtime.inspect(ReadTiles)) {
+    ctx.fillStyle = kind === "gem" ? "#06d6a0" : "#ef476f"
+    ctx.fillRect(left + Math.round(x - tileHalf) * scale, top + Math.round(y - tileHalf) * scale, TILE.size * scale, TILE.size * scale)
+  }
+
   const half = PLAYER.size / 2
   ctx.fillStyle = "#ffd166"
   for (const { x, y } of runtime.inspect(ReadPlayers)) {
     ctx.fillRect(left + Math.round(x - half) * scale, top + Math.round(y - half) * scale, PLAYER.size * scale, PLAYER.size * scale)
+  }
+
+  const round = runtime.inspect(ReadRound)
+  ctx.fillStyle = "#f4f1de"
+  ctx.font = `${8 * scale}px monospace`
+  ctx.textAlign = "left"
+  ctx.fillText(`Gems: ${round.score}`, left + 4 * scale, top + 12 * scale)
+
+  if (round.flow._tag !== "Playing") {
+    ctx.fillStyle = "rgba(20, 18, 31, 0.75)"
+    ctx.fillRect(left, top, WORLD.width * scale, WORLD.height * scale)
+    ctx.fillStyle = "#f4f1de"
+    ctx.textAlign = "center"
+    ctx.font = `${16 * scale}px monospace`
+    const title = round.flow._tag === "Title" ? "Pixel Builders Starter"
+      : round.flow._tag === "Won" ? "You got every gem!"
+      : "You touched lava"
+    ctx.fillText(title, left + (WORLD.width * scale) / 2, top + (WORLD.height * scale) / 2 - 10 * scale)
+    ctx.font = `${8 * scale}px monospace`
+    const prompt = round.flow._tag === "Title" ? "Tap to start" : `Score: ${round.flow._tag === "Won" ? round.flow.score : round.score} — Tap to play again`
+    ctx.fillText(prompt, left + (WORLD.width * scale) / 2, top + (WORLD.height * scale) / 2 + 10 * scale)
   }
 
   // Touch controls, in CSS pixels: the stick under the thumb, and the home button.
