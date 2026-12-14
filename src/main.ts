@@ -1,0 +1,81 @@
+// The browser host: builds the devices and runtime, runs the fixed loop, draws.
+// Nothing here changes the world except through the input devices.
+import { Clock } from "@typeonce/ritmo"
+import * as FixedLoop from "@typeonce/ritmo/FixedLoop"
+import { BrowserTickSource, Keyboard } from "@typeonce/ritmo-browser"
+import { Actions, ControlsInput, idleDevices, keys, makeControls, makeTouch } from "./controls.ts"
+import { Game, saves, PLAYER, step, WORLD } from "./sim/schema.ts"
+import { ReadPlayers, setup, update } from "./sim/systems.ts"
+
+const canvas = document.querySelector<HTMLCanvasElement>("#game")
+const ctx = canvas?.getContext("2d")
+if (!canvas || !ctx) throw new Error("The page has no canvas")
+
+const keyboard = Keyboard.actions(window, keys)
+const touch = makeTouch(canvas, window)
+
+const made = Game.Runtime.make({
+  saves,
+  services: Game.Runtime.services(Game.Runtime.service(ControlsInput, makeControls({ keyboard, touch }))),
+  resources: { Time: Clock.start(step), Input: Actions.idle(idleDevices) }
+})
+if (!made.ok) throw new Error("The game could not start")
+const runtime = made.value
+const first = runtime.tick(setup)
+if (!first.ok) throw new Error("The game could not set up")
+
+/** Keeps the canvas at the screen's real pixels so the art stays sharp on a retina iPad. */
+const fit = () => {
+  const ratio = window.devicePixelRatio || 1
+  canvas.width = Math.round(canvas.clientWidth * ratio)
+  canvas.height = Math.round(canvas.clientHeight * ratio)
+}
+fit()
+window.addEventListener("resize", fit)
+
+const draw = () => {
+  const ratio = window.devicePixelRatio || 1
+  // The art grid is scaled by a whole number of device pixels, centered; fractions stay in the simulation.
+  const scale = Math.max(1, Math.floor(Math.min(canvas.width / WORLD.width, canvas.height / WORLD.height)))
+  const left = Math.floor((canvas.width - WORLD.width * scale) / 2)
+  const top = Math.floor((canvas.height - WORLD.height * scale) / 2)
+
+  ctx.imageSmoothingEnabled = false
+  ctx.fillStyle = "#14121f"
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.fillStyle = "#2a2540"
+  ctx.fillRect(left, top, WORLD.width * scale, WORLD.height * scale)
+
+  const half = PLAYER.size / 2
+  ctx.fillStyle = "#ffd166"
+  for (const { x, y } of runtime.inspect(ReadPlayers)) {
+    ctx.fillRect(left + Math.round(x - half) * scale, top + Math.round(y - half) * scale, PLAYER.size * scale, PLAYER.size * scale)
+  }
+
+  // Touch controls, in CSS pixels: the stick under the thumb, and the home button.
+  const view = touch.view()
+  ctx.save()
+  ctx.scale(ratio, ratio)
+  ctx.globalAlpha = 0.5
+  ctx.fillStyle = "#f4f1de"
+  const stick = view.sticks.move
+  if (stick) {
+    ctx.fillRect(stick.origin.x - 4, stick.origin.y - 4, 8, 8)
+    ctx.fillRect(stick.knob.x - 14, stick.knob.y - 14, 28, 28)
+  }
+  const home = view.layout.buttons.home
+  ctx.globalAlpha = view.buttons.home.held ? 0.9 : 0.4
+  ctx.fillRect(home.center.x - home.radius, home.center.y - home.radius, home.radius * 2, home.radius * 2)
+  ctx.restore()
+}
+
+const loop = FixedLoop.start({
+  source: BrowserTickSource.make(window),
+  step,
+  maxFrameSeconds: 0.25,
+  maxStepsPerFrame: 5,
+  update: () => runtime.tick(update),
+  render: draw,
+  onFailure: (failure) => console.error(failure)
+})
+if (!loop.ok) throw new Error("The loop could not start")

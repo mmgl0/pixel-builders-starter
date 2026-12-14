@@ -4,12 +4,25 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "typecheck": "bun check"
+    "typecheck": "bun check",
+    "lint": "oxlint",
+    "verify": "bun run typecheck && bun run lint && ritmo-devtools lint src/lint.ts && bun test",
+    "dev": "bun --hot index.ts"
   },
   "devDependencies": {
-    "@types/bun": "latest"
+    "@typeonce/oxlint-plugin-ritmo": "^0.29.0",
+    "@typeonce/ritmo-devtools": "^0.29.0",
+    "@typeonce/ritmo-tools": "^0.29.0",
+    "@types/bun": "latest",
+    "oxlint": "^1.97.0"
   },
   "peerDependencies": {
     "typescript": "^7"
+  },
+  "dependencies": {
+    "@typeonce/ritmo": "^0.29.0",
+    "@typeonce/ritmo-browser": "^0.29.0",
+    "@typeonce/ritmo-math": "^0.29.0",
+    "zod": "^4.6.7"
   }
 }
