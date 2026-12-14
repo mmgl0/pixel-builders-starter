@@ -34,6 +34,22 @@ const fit = () => {
 fit()
 window.addEventListener("resize", fit)
 
+/**
+ * Hides Safari's address and tab bars on the first tap. iPad Safari allows full screen only from a
+ * user gesture, and names the call `webkitRequestFullscreen`. iPhone Safari has no full screen for a page.
+ */
+type FullscreenTarget = HTMLElement & { webkitRequestFullscreen?: () => void }
+type FullscreenDocument = Document & { webkitFullscreenElement?: Element | null }
+const goFullscreen = () => {
+  const page = document as FullscreenDocument
+  if (page.fullscreenElement || page.webkitFullscreenElement) return
+  const root = document.documentElement as FullscreenTarget
+  if (root.requestFullscreen) root.requestFullscreen().catch(() => {})
+  else root.webkitRequestFullscreen?.()
+}
+canvas.addEventListener("touchend", goFullscreen)
+canvas.addEventListener("click", goFullscreen)
+
 const draw = () => {
   const ratio = window.devicePixelRatio || 1
   // The art grid is scaled by a whole number of device pixels, centered; fractions stay in the simulation.
@@ -76,8 +92,10 @@ const draw = () => {
       : "You touched lava"
     ctx.fillText(title, left + (WORLD.width * scale) / 2, top + (WORLD.height * scale) / 2 - 10 * scale)
     ctx.font = `${8 * scale}px monospace`
-    const prompt = round.flow._tag === "Title" ? "Tap to start" : `Score: ${round.flow._tag === "Won" ? round.flow.score : round.score} — Tap to play again`
-    ctx.fillText(prompt, left + (WORLD.width * scale) / 2, top + (WORLD.height * scale) / 2 + 10 * scale)
+    if (round.flow._tag !== "Title") {
+      const score = round.flow._tag === "Won" ? round.flow.score : round.score
+      ctx.fillText(`Score: ${score}`, left + (WORLD.width * scale) / 2, top + (WORLD.height * scale) / 2 + 10 * scale)
+    }
   }
 
   // Touch controls, in CSS pixels: the stick under the thumb, and the home button.
@@ -94,6 +112,22 @@ const draw = () => {
   const home = view.layout.buttons.home
   ctx.globalAlpha = view.buttons.home.held ? 0.9 : 0.4
   ctx.fillRect(home.center.x - home.radius, home.center.y - home.radius, home.radius * 2, home.radius * 2)
+
+  // The confirm button only matters off the playing screen: draw it there, with its label on it,
+  // so the Builder taps the button and not the middle of the screen.
+  if (round.flow._tag !== "Playing") {
+    const confirm = view.layout.buttons.confirm
+    ctx.globalAlpha = view.buttons.confirm.held ? 1 : 0.9
+    ctx.fillStyle = "#ffd166"
+    ctx.beginPath()
+    ctx.arc(confirm.center.x, confirm.center.y, confirm.radius, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = "#14121f"
+    ctx.font = "bold 16px monospace"
+    ctx.textAlign = "center"
+    ctx.textBaseline = "middle"
+    ctx.fillText(round.flow._tag === "Title" ? "START" : "AGAIN", confirm.center.x, confirm.center.y)
+  }
   ctx.restore()
 }
 
